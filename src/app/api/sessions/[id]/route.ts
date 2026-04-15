@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
 
 // GET /api/sessions/[id] - Load a specific session
 export async function GET(
@@ -9,19 +9,21 @@ export async function GET(
   try {
     const { id } = await params;
 
-    const session = await db.session.findUnique({
-      where: { id },
-    });
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*')
+      .eq('id', id)
+      .single();
 
-    if (!session) {
+    if (error || !data) {
       return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
     const parsedSession = {
-      ...session,
-      history: JSON.parse(session.history),
-      history_entries: JSON.parse(session.history_entries),
-      win_rate_stats: JSON.parse(session.win_rate_stats),
+      ...data,
+      history: JSON.parse(data.history),
+      history_entries: JSON.parse(data.history_entries),
+      win_rate_stats: JSON.parse(data.win_rate_stats),
     };
 
     return NextResponse.json({ data: parsedSession });

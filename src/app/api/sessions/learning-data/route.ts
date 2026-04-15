@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
 
 /**
  * GET /api/sessions/learning-data
@@ -10,9 +10,15 @@ import { db } from '@/lib/db';
  */
 export async function GET() {
   try {
-    const sessions = await db.session.findMany({
-      orderBy: { created_at: 'asc' }, // Oldest first for chronological EMA
-    });
+    const { data: sessions, error } = await supabase
+      .from('sessions')
+      .select('*')
+      .order('created_at', { ascending: true }); // Oldest first for chronological EMA
+
+    if (error) {
+      console.error('Supabase learning-data error:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
 
     // Combine all verified entries from all sessions
     const allEntries: Array<{
@@ -29,12 +35,12 @@ export async function GET() {
       confirmedBy: 'bot' | 'human' | null;
     }> = [];
 
-    for (const session of sessions) {
+    for (const session of sessions || []) {
       let historyEntries: unknown[];
       try {
         historyEntries = JSON.parse(session.history_entries);
       } catch {
-        continue; // Skip sessions with invalid JSON
+        continue;
       }
 
       if (!Array.isArray(historyEntries)) continue;
@@ -42,11 +48,9 @@ export async function GET() {
       for (const entry of historyEntries) {
         const e = entry as Record<string, unknown>;
 
-        // Only include verified entries (confirmed wins/losses)
         const isCorrect = e.isCorrect;
         if (isCorrect !== true && isCorrect !== false) continue;
 
-        // Only include entries with valid pattern codes
         const patternCode = String(e.patternCode || '');
         if (!patternCode || patternCode === 'wait') continue;
 
@@ -71,7 +75,7 @@ export async function GET() {
     return NextResponse.json({
       entries: allEntries,
       meta: {
-        totalSessions: sessions.length,
+        totalSessions: (sessions || []).length,
         totalVerifiedEntries: allEntries.length,
         patternsFound: [...new Set(allEntries.map(e => e.patternCode))].length,
       },

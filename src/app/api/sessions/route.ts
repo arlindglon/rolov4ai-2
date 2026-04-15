@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { db } from '@/lib/db';
+import { supabase } from '@/lib/supabase';
 
 // POST /api/sessions - Save a new session or update existing
 export async function POST(request: NextRequest) {
@@ -30,19 +30,28 @@ export async function POST(request: NextRequest) {
       total_spins: totalSpins || history.length,
     };
 
-    let data;
+    let result;
     if (sessionId) {
-      data = await db.session.update({
-        where: { id: sessionId },
-        data: payload,
-      });
+      result = await supabase
+        .from('sessions')
+        .update(payload)
+        .eq('id', sessionId)
+        .select()
+        .single();
     } else {
-      data = await db.session.create({
-        data: payload,
-      });
+      result = await supabase
+        .from('sessions')
+        .insert(payload)
+        .select()
+        .single();
     }
 
-    return NextResponse.json({ data });
+    if (result.error) {
+      console.error('Supabase error:', result.error);
+      return NextResponse.json({ error: result.error.message }, { status: 500 });
+    }
+
+    return NextResponse.json({ data: result.data });
   } catch (error) {
     console.error('Session save error:', error);
     return NextResponse.json({ error: 'Failed to save session' }, { status: 500 });
@@ -52,11 +61,17 @@ export async function POST(request: NextRequest) {
 // GET /api/sessions - List all sessions
 export async function GET() {
   try {
-    const sessions = await db.session.findMany({
-      orderBy: { created_at: 'desc' },
-    });
+    const { data, error } = await supabase
+      .from('sessions')
+      .select('*')
+      .order('created_at', { ascending: false });
 
-    const parsedSessions = sessions.map(s => ({
+    if (error) {
+      console.error('Supabase fetch error:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    const parsedSessions = (data || []).map(s => ({
       ...s,
       history: JSON.parse(s.history),
       history_entries: JSON.parse(s.history_entries),
@@ -80,9 +95,15 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: 'Session ID required' }, { status: 400 });
     }
 
-    await db.session.delete({
-      where: { id },
-    });
+    const { error } = await supabase
+      .from('sessions')
+      .delete()
+      .eq('id', id);
+
+    if (error) {
+      console.error('Supabase delete error:', error);
+      return NextResponse.json({ error: error.message }, { status: 500 });
+    }
 
     return NextResponse.json({ success: true });
   } catch (error) {

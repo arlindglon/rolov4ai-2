@@ -1,65 +1,41 @@
 ---
 Task ID: 1
 Agent: Main Agent
-Task: Clone rolov4 (Roulette Master Pro) repository and set up in preview panel
+Task: AI Prediction Engine Overhaul - Fix learning system not improving predictions
 
 Work Log:
-- Cloned https://github.com/arlindglon/rolov4 to /tmp/rolov4
-- Analyzed the project structure: Next.js 16 + Tailwind CSS 4 + shadcn/ui + Zustand + Framer Motion
-- Identified core files: roulette-engine.ts (pattern detection), roulette-store.ts (state management), page.tsx (full UI)
-- Copied roulette-engine.ts to src/lib/roulette-engine.ts
-- Copied roulette-store.ts to src/store/roulette-store.ts  
-- Copied use-toast.ts hook to src/hooks/use-toast.ts
-- Updated Prisma schema: replaced User/Post models with Session model (id, session_name, history, history_entries, bankroll, etc.)
-- Ran `bun run db:push` to sync schema with SQLite database
-- Created /api/sessions/route.ts (POST, GET, DELETE) using Prisma instead of Supabase
-- Created /api/sessions/[id]/route.ts (GET single session) using Prisma instead of Supabase
-- Copied page.tsx (862 lines) with full Roulette Master Pro UI
-- Copied layout.tsx and globals.css from the original repo
-- Verified lint passes (`bun run lint`)
-- Verified dev server compiles and runs correctly
-- Confirmed API routes work (GET /api/sessions returns 200)
+- Read and analyzed all 4 core files: advanced-learning-engine.ts, roulette-engine.ts, roulette-store.ts, page.tsx
+- Diagnosed root cause: Learning only adjusted confidence numbers (-15 to +30) but NEVER changed which dozens were predicted. Pattern system hardcoded dozens (e.g., "beem" → always [1,3]), and learning couldn't influence dozen selection.
+- Created new `statistical-predictor.ts` with 6 major systems:
+  1. Dozen Frequency Tracker - tracks which dozen appears after each pattern
+  2. Markov Chain Predictor - 1st, 2nd, 3rd order dozen transition probabilities
+  3. Gap Analysis - overdue dozen detection
+  4. Dozen Scoring System - combines all data sources to score each dozen 0-100
+  5. Ensemble Prediction - weighted combination of pattern + statistical predictions
+  6. AI Override capability - when statistical data strongly disagrees with pattern
+- Rewrote `roulette-engine.ts` generateMasterPrediction() to v3:
+  - Now accepts allTimeEntries parameter for statistical prediction
+  - Blends pattern confidence (40%) with ensemble confidence (60%)
+  - Uses AI-scored dozens instead of hardcoded pattern dozens
+  - Added dozenScores and ensemblePrediction to Prediction interface
+- Updated `roulette-store.ts`:
+  - Added allTimeEntries state to store verified entries across sessions
+  - loadLearningFromHistory now populates allTimeEntries
+  - addSpin passes allTimeEntries to generateMasterPrediction
+  - Live learning also adds to allTimeEntries for immediate statistical use
+- Updated `page.tsx` UI:
+  - Added "AI ডজন স্কোর" card showing ensemble scores for each dozen
+  - Score breakdown mini-tags (Pattern:40 + Frequency:25 + Markov:20 + Gap:10 + Hot/Cold:5)
+  - AI Override warning when statistical data overrides pattern prediction
+  - TOP/✓ badges for recommended dozens
+  - Version updated to "AI Ensemble Prediction v4"
+- Verified no lint errors
+- Confirmed app loads successfully in browser
 
 Stage Summary:
-- Full clone of rolov4 (Roulette Master Pro) is complete
-- Replaced Supabase with Prisma/SQLite for session persistence
-- All features: pattern detection, dozen stats, bot mode, auto-confirm, session save/load, dark/light theme
-- App running at preview panel with no errors
-
----
-Task ID: 2
-Agent: Main Agent
-Task: Implement Professional AI Self-Learning Engine
-
-Work Log:
-- Created `/src/lib/advanced-learning-engine.ts` - Full statistical learning engine with:
-  - Exponential Moving Average (EMA) with alpha=0.3 (recent data 3x weight)
-  - Bayesian Confidence using Beta(2,2) prior (8+ samples for significance)
-  - Trend Detection (improving/declining/stable by comparing recent vs overall)
-  - Streak Analysis (current & best win/loss streaks)
-  - Context-Aware Stats (danger zone vs no-danger zone performance)
-  - getLearningBoost() - main prediction interface (-20 to +25 confidence boost)
-- Created `/api/sessions/learning-data/route.ts` - API to fetch ALL verified entries from ALL sessions
-- Updated `/src/lib/roulette-engine.ts` - replaced old basic learning with advanced AI learning boost
-- Updated `/src/store/roulette-store.ts`:
-  - Added globalLearningModel, learningStats, isLearningLoaded, learningSource state
-  - Auto-loads all session history on startup (loadLearningFromHistory)
-  - Live learning: every verified result updates the model in real-time
-  - All 3 generateMasterPrediction calls now pass globalLearningModel
-  - Added getPatternSummaries() for UI
-- Updated `/src/app/page.tsx`:
-  - Added AI Brain badge in header (purple, shows data count)
-  - Added full AI Learning Brain panel in right column with:
-    - Model stats (total data, significant patterns)
-    - Strong bet patterns list
-    - Avoid patterns list
-    - Pattern details table (pattern, data, EMA%, trend, recommendation)
-- Lint passes clean, dev server compiles, API returns 200
-
-Stage Summary:
-- Professional AI learning system fully implemented
-- System learns from ALL session history automatically on startup
-- Live learning updates the model with every new spin result
-- No manual loading needed - sessions ARE the training data
-- UI shows what the AI has learned in a dedicated panel
-- EMA + Bayesian + Trend + Context = much smarter predictions
+- Key problem solved: AI now uses real statistical data to influence WHICH dozens to bet on, not just confidence levels
+- New files: src/lib/statistical-predictor.ts (comprehensive statistical engine)
+- Modified files: src/lib/roulette-engine.ts, src/store/roulette-store.ts, src/app/page.tsx
+- AI can now override pattern predictions when statistical evidence is strong enough
+- Markov chains learn dozen transitions from all session history
+- Dozen frequency tracker learns which dozen historically follows each pattern

@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { useRouletteStore } from '@/store/roulette-store';
 import type { PatternLearningData } from '@/lib/advanced-learning-engine';
+import type { DozenScore } from '@/lib/statistical-predictor';
 import { getDozen, getDozenLabel, getDozenShortLabel, Dozen } from '@/lib/roulette-engine';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -247,7 +248,7 @@ export default function RouletteMasterPage() {
             </div>
             <div>
               <h1 className="text-sm font-bold">Roulette Master Pro</h1>
-              <p className="text-[9px] text-gray-400">AI-Powered Prediction v3</p>
+              <p className="text-[9px] text-gray-400">AI Ensemble Prediction v4</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -758,6 +759,106 @@ export default function RouletteMasterPage() {
                 ) : <p className={`text-xs ${s.textSub}`}>কোনো ডেঞ্জার নেই</p>}
               </CardContent>
             </Card>
+
+            {/* AI Dozen Scores */}
+            {currentPrediction && currentPrediction.dozenScores && currentPrediction.dozenScores.length > 0 && (
+              <Card className={`${s.card} relative z-10`}>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-sm flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-violet-500" /> AI ডজন স্কোর
+                    <Badge className={`text-[9px] ${isLight ? 'bg-violet-50 text-violet-600 border-violet-200' : 'bg-violet-500/10 text-violet-400 border-violet-500/20'}`}>
+                      এনসেম্বল
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2.5">
+                  {/* AI Override Warning */}
+                  {currentPrediction.ensemblePrediction?.overridePattern && (
+                    <div className={`rounded-lg px-2.5 py-1.5 flex items-center gap-2 ${
+                      isLight ? 'bg-violet-50 border border-violet-200' : 'bg-violet-500/10 border border-violet-500/20'
+                    }`}>
+                      <Sparkles className="w-3.5 h-3.5 text-violet-500" />
+                      <span className="text-[10px] text-violet-600 font-medium">
+                        AI প্যাটার্ন ওভাররাইড করেছে!
+                      </span>
+                    </div>
+                  )}
+                  {/* Score Bars */}
+                  {currentPrediction.dozenScores.map((score: DozenScore) => {
+                    const isRecommended = currentPrediction.recommendedDozens.includes(score.dozen as Dozen);
+                    const isPrimary = currentPrediction.ensemblePrediction?.primaryDozen === score.dozen;
+                    return (
+                      <div key={score.dozen} className="space-y-1">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-1.5">
+                            <div className={`w-3.5 h-3.5 rounded ${getDozenBg(score.dozen as Dozen, isLight)} flex items-center justify-center text-white text-[8px] font-bold`}>
+                              {score.dozen}
+                            </div>
+                            <span className={`text-[10px] font-bold ${getDozenText(score.dozen as Dozen, isLight)}`}>
+                              {getDozenLabel(score.dozen as Dozen)}
+                            </span>
+                            {isPrimary && (
+                              <Badge className="bg-violet-500/20 text-violet-600 text-[8px] px-1 py-0">🏆 TOP</Badge>
+                            )}
+                            {isRecommended && !isPrimary && (
+                              <Badge className="bg-emerald-500/15 text-emerald-600 text-[8px] px-1 py-0">✓</Badge>
+                            )}
+                          </div>
+                          <span className={`text-xs font-black ${
+                            score.totalScore >= 60 ? 'text-emerald-500' :
+                            score.totalScore >= 40 ? 'text-amber-500' : 'text-red-400'
+                          }`}>
+                            {Math.round(score.totalScore)}
+                          </span>
+                        </div>
+                        {/* Main Score Bar */}
+                        <div className={`h-2 rounded-full overflow-hidden ${isLight ? 'bg-gray-200' : 'bg-gray-800'}`}>
+                          <motion.div
+                            className={`h-full rounded-full ${getDozenBarBg(score.dozen as Dozen)}`}
+                            initial={{ width: 0 }}
+                            animate={{ width: `${score.totalScore}%` }}
+                          />
+                        </div>
+                        {/* Score Breakdown Mini */}
+                        <div className="flex gap-1 flex-wrap">
+                          {score.patternScore > 0 && (
+                            <span className={`text-[8px] px-1 rounded ${isLight ? 'bg-emerald-50 text-emerald-600' : 'bg-emerald-500/10 text-emerald-400'}`}>
+                              প্যাটার্ন:{Math.round(score.patternScore)}
+                            </span>
+                          )}
+                          {score.frequencyScore > 0 && (
+                            <span className={`text-[8px] px-1 rounded ${isLight ? 'bg-blue-50 text-blue-600' : 'bg-blue-500/10 text-blue-400'}`}>
+                              ফ্রিকোয়েন্সি:{Math.round(score.frequencyScore)}
+                            </span>
+                          )}
+                          {score.markovScore > 0 && (
+                            <span className={`text-[8px] px-1 rounded ${isLight ? 'bg-purple-50 text-purple-600' : 'bg-purple-500/10 text-purple-400'}`}>
+                              Markov:{Math.round(score.markovScore)}
+                            </span>
+                          )}
+                          {score.gapScore > 0 && (
+                            <span className={`text-[8px] px-1 rounded ${isLight ? 'bg-amber-50 text-amber-600' : 'bg-amber-500/10 text-amber-400'}`}>
+                              গ্যাপ:{Math.round(score.gapScore)}
+                            </span>
+                          )}
+                          {score.hotColdScore > 0 && (
+                            <span className={`text-[8px] px-1 rounded ${isLight ? 'bg-orange-50 text-orange-600' : 'bg-orange-500/10 text-orange-400'}`}>
+                              হট/কোল্ড:{Math.round(score.hotColdScore)}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {/* Legend */}
+                  <div className={`pt-1 border-t ${s.borderLight}`}>
+                    <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[8px] text-gray-400">
+                      <span>প্যাটার্ন(40) + ফ্রিকোয়েন্সি(25) + Markov(20) + গ্যাপ(10) + হট/কোল্ড(5) = 100</span>
+                    </div>
+                  </div>
+                </CardContent>
+              </Card>
+            )}
 
             {/* AI Learning Brain */}
             {isLearningLoaded && learningStats && (

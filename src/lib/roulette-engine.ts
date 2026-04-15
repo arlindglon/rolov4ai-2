@@ -1,9 +1,16 @@
 // ============================================
-// ROULETTE MASTER PRO - PREDICTION ENGINE v2
-// Original PHP Pattern Logic + Learning System
+// ROULETTE MASTER PRO - PREDICTION ENGINE v3
+// Pattern Logic + AI Learning + Statistical Ensemble
 // ============================================
 
 import { getLearningBoost, PatternLearningData } from './advanced-learning-engine';
+import {
+  buildPatternDozenTracker,
+  generateEnsemblePrediction,
+  DozenScore,
+  EnsemblePrediction,
+  PatternDozenStats,
+} from './statistical-predictor';
 
 export type Dozen = 1 | 2 | 3;
 
@@ -158,11 +165,6 @@ export interface HistoryEntry {
 }
 
 // ============================================
-// PATTERN LEARNING SYSTEM
-// (Replaced by advanced-learning-engine.ts)
-// ============================================
-
-// ============================================
 // DANGER DOZEN
 // ============================================
 
@@ -191,6 +193,9 @@ export interface Prediction {
   suggestedBetSize: number;
   patternName: string;
   patternResult: PatternResult | null;
+  // NEW: Ensemble data
+  dozenScores: DozenScore[];
+  ensemblePrediction: EnsemblePrediction | null;
 }
 
 export interface AnalysisData {
@@ -245,13 +250,15 @@ export function analyzeHistory(history: number[]): AnalysisData {
 }
 
 // ============================================
-// MASTER PREDICTION WITH LEARNING
+// MASTER PREDICTION v3 — ENSEMBLE AI ENGINE
+// Combines: Pattern + Learning + Markov + Frequency + Gap
 // ============================================
 
 export function generateMasterPrediction(
   history: number[],
   historyEntries: HistoryEntry[],
-  globalLearningModel?: Map<string, PatternLearningData>
+  globalLearningModel?: Map<string, PatternLearningData>,
+  allTimeEntries?: HistoryEntry[]
 ): Prediction {
   if (history.length < 6) {
     return {
@@ -263,6 +270,8 @@ export function generateMasterPrediction(
       suggestedBetSize: 0,
       patternName: 'Data Needed',
       patternResult: null,
+      dozenScores: [],
+      ensemblePrediction: null,
     };
   }
 
@@ -277,38 +286,72 @@ export function generateMasterPrediction(
         action: 'STOP', confidence: 10, recommendedDozens: [],
         reasoning: ['কোনো স্পষ্ট প্যাটার্ন নেই', '৩+ ভুল — বেট করবেন না!', 'প্যাটার্ন তৈরি হওয়া পর্যন্ত অপেক্ষা করুন'],
         riskLevel: 'HIGH', suggestedBetSize: 0, patternName: 'wait', patternResult: pattern,
+        dozenScores: [], ensemblePrediction: null,
       };
     }
     return {
       action: 'STOP', confidence: 20, recommendedDozens: [],
       reasoning: ['কোনো স্পষ্ট প্যাটার্ন নেই', 'অপেক্ষা করুন — প্যাটার্ন তৈরি হলে সিগন্যাল আসবে'],
       riskLevel: 'LOW', suggestedBetSize: 0, patternName: 'wait', patternResult: pattern,
+      dozenScores: [], ensemblePrediction: null,
     };
   }
 
-  let confidence = 55;
   let reasoning: string[] = [];
   let riskLevel: 'LOW' | 'MEDIUM' | 'HIGH' = 'MEDIUM';
   let suggestedBetSize = 2;
 
+  // ===== 1. PATTERN BASE CONFIDENCE =====
+  let baseConfidence = 55;
   if (pattern.patternCode === 'beem') {
-    confidence = 82;
+    baseConfidence = 82;
     reasoning.push('🔥 BEEM — ৩ আলাদা ডজন এলটারনেটিং (সবচেয়ে শক্তিশালী!)');
     riskLevel = 'LOW';
     suggestedBetSize = 4;
   } else if (['new', 'i', 'j', 'k', 'll', 'm'].includes(pattern.patternCode)) {
-    confidence = 72;
+    baseConfidence = 72;
     reasoning.push(`⚡ ${pattern.result} — ২ আলাদা ডজন প্যাটার্ন`);
     riskLevel = 'LOW';
     suggestedBetSize = 3;
   } else if (['n', 'o', 'p', 'q', 'r', 's'].includes(pattern.patternCode)) {
-    confidence = 62;
+    baseConfidence = 62;
     reasoning.push(`📊 ${pattern.result} — ডবল ডজন প্যাটার্ন`);
     riskLevel = 'MEDIUM';
     suggestedBetSize = 2;
   }
 
-  // ===== ADVANCED AI LEARNING BOOST =====
+  // ===== 2. BUILD PATTERN DOZEN TRACKER (from all available data) =====
+  const allEntriesForStats = allTimeEntries && allTimeEntries.length > 0
+    ? allTimeEntries
+    : historyEntries;
+  const patternDozenStats = buildPatternDozenTracker(allEntriesForStats);
+
+  // ===== 3. ENSEMBLE PREDICTION (Markov + Frequency + Gap + Hot/Cold) =====
+  const ensemble = generateEnsemblePrediction({
+    patternPredictedDozens: pattern.predictedDozens,
+    patternCode: pattern.patternCode,
+    history,
+    patternDozenStats,
+    dozenStats: analysis.dozenStats,
+  });
+
+  // ===== 4. COMBINE CONFIDENCES (weighted blend) =====
+  // Pattern confidence: 40%, Ensemble confidence: 60%
+  let confidence = Math.round(baseConfidence * 0.4 + ensemble.ensembleConfidence * 0.6);
+
+  // ===== 5. USE ENSEMBLE DOZENS (AI-ranked) =====
+  const finalDozens = ensemble.recommendedDozens;
+
+  // Add ensemble reasoning
+  reasoning.push(...ensemble.reasoning);
+
+  // Show dozen score reasoning
+  const topScore = ensemble.rankedDozens[0];
+  if (topScore && topScore.totalScore > 60) {
+    reasoning.push(`🧠 AI স্কোর: ${topScore.dozen}ডজন = ${Math.round(topScore.totalScore)}/100`);
+  }
+
+  // ===== 6. AI LEARNING BOOST =====
   const isDangerActive = analysis.dangerDozen.isDanger;
   if (globalLearningModel) {
     const learningBoost = getLearningBoost(globalLearningModel, pattern.patternCode, isDangerActive);
@@ -319,37 +362,27 @@ export function generateMasterPrediction(
     reasoning.push(...learningBoost.reasoning);
   }
 
-  // ===== STREAK BOOST =====
+  // ===== 7. STREAK BOOST =====
   if (analysis.currentStreak.length >= 4) {
     confidence = Math.min(confidence + 8, 95);
     reasoning.push(`📈 ${getDozenShortLabel(analysis.currentStreak.dozen as Dozen)} ${analysis.currentStreak.length}x স্ট্রিক — রিভার্সাল সম্ভব!`);
   }
 
-  // ===== DANGER DOZEN =====
+  // ===== 8. DANGER DOZEN =====
   if (analysis.dangerDozen.isDanger) {
     reasoning.push(`⚠️ Danger: ${getDozenShortLabel(analysis.dangerDozen.dozen!)} ${analysis.dangerDozen.count}x একটানা`);
   }
 
-  // ===== HOT DOZEN MATCH =====
+  // ===== 9. HOT DOZEN MATCH =====
   if (analysis.hotDozens.length > 0) {
-    const hotMatch = pattern.predictedDozens.some(d => analysis.hotDozens.includes(d));
+    const hotMatch = finalDozens.some(d => analysis.hotDozens.includes(d));
     if (hotMatch) {
       confidence = Math.min(confidence + 4, 95);
       reasoning.push('🔥 হট ডজন প্রেডিকশনের সাথে মিলছে');
     }
   }
 
-  // ===== GAP OVERDUE BOOST =====
-  const overdueDozens = analysis.dozenStats.filter(s => s.gap >= 5);
-  if (overdueDozens.length > 0) {
-    const overdueMatch = overdueDozens.some(s => pattern.predictedDozens.includes(s.dozen));
-    if (overdueMatch) {
-      confidence = Math.min(confidence + 5, 95);
-      reasoning.push(`⏰ ওভারডিউ ডজন প্রেডিকশনে আছে (গ্যাপ: ${overdueDozens.find(s => pattern.predictedDozens.includes(s.dozen))?.gap})`);
-    }
-  }
-
-  // ===== RECENT ACCURACY (last 7 instead of 5 — more stable) =====
+  // ===== 10. RECENT ACCURACY =====
   const last7 = historyEntries.slice(-7);
   const recentCorrect = last7.filter(e => e.isCorrect === true).length;
   const recentWrong = last7.filter(e => e.isCorrect === false).length;
@@ -359,26 +392,27 @@ export function generateMasterPrediction(
     reasoning.push(`✅ সাম্প্রতিক ${recentCorrect}/${last7.length} সঠিক — ফর্ম ভালো!`);
     suggestedBetSize = Math.min(suggestedBetSize + 1, 5);
   } else if (recentWrong >= 4) {
-    confidence = Math.max(confidence - 10, 30); // Was -15 — too harsh
+    confidence = Math.max(confidence - 10, 30);
     reasoning.push(`❌ সাম্প্রতিক ${recentWrong}/${last7.length} ভুল — সতর্ক`);
     suggestedBetSize = Math.max(suggestedBetSize - 1, 1);
     riskLevel = 'HIGH';
   }
 
-  // ===== 5+ LOSS = FORCE STOP (was 4 — too aggressive) =====
+  // ===== 5+ LOSS = FORCE STOP =====
   if (recentWrong >= 5) {
     return {
       action: 'STOP', confidence: 10, recommendedDozens: [],
       reasoning: ['🚫 ৫+ পরপর ভুল!', 'ব্রেক নিন — বেট করবেন না!'],
       riskLevel: 'HIGH', suggestedBetSize: 0, patternName: pattern.result, patternResult: pattern,
+      dozenScores: ensemble.rankedDozens, ensemblePrediction: ensemble,
     };
   }
 
-  // ===== DETERMINE ACTION (lowered threshold from 65 to 60) =====
+  // ===== 11. DETERMINE ACTION =====
   let action: Prediction['action'];
-  if (confidence >= 60) { // Was 65 — too strict, many good bets were marked WATCH
+  if (confidence >= 55) {
     action = 'BET';
-  } else if (confidence >= 42) { // Was 45
+  } else if (confidence >= 40) {
     action = 'WATCH';
     reasoning.unshift('💡 কনফিডেন্স মাঝারি — ছোট বেট বা অপেক্ষা');
   } else {
@@ -391,12 +425,16 @@ export function generateMasterPrediction(
   reasoning.push(`💰 বেট সাইজ: ${suggestedBetSize}x`);
 
   return {
-    action, confidence: Math.min(confidence, 95),
-    recommendedDozens: pattern.predictedDozens,
-    reasoning: reasoning.slice(0, 8),
-    riskLevel, suggestedBetSize,
+    action,
+    confidence: Math.min(confidence, 95),
+    recommendedDozens: finalDozens,
+    reasoning: reasoning.slice(0, 10),
+    riskLevel,
+    suggestedBetSize,
     patternName: pattern.result,
     patternResult: pattern,
+    dozenScores: ensemble.rankedDozens,
+    ensemblePrediction: ensemble,
   };
 }
 

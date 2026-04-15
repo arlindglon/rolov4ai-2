@@ -58,6 +58,8 @@ interface RouletteState {
   learningStats: ReturnType<typeof getModelStats> | null;
   isLearningLoaded: boolean;
   learningSource: 'none' | 'history_only' | 'history_plus_live';
+  // NEW: All-time entries for statistical predictor
+  allTimeEntries: HistoryEntry[];
 
   addSpin: (number: number) => void;
   addMultipleSpins: (numbers: number[]) => void;
@@ -190,6 +192,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
   learningStats: null,
   isLearningLoaded: false,
   learningSource: 'none' as const,
+  allTimeEntries: [], // All-time verified entries for statistical predictor
 
   addSpin: (number: number) => {
     const state = get();
@@ -273,7 +276,14 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }
     }
 
-    const prediction = generateMasterPrediction(newHistory, newEntries, state.globalLearningModel);
+    // Use all-time entries + current session for statistical prediction
+    const allEntriesForPrediction = [...state.allTimeEntries, ...newEntries.filter(e => e.isCorrect !== null)];
+    const prediction = generateMasterPrediction(
+      newHistory,
+      newEntries,
+      state.globalLearningModel,
+      allEntriesForPrediction.length > 0 ? allEntriesForPrediction : undefined
+    );
     const analysis = analyzeHistory(newHistory);
     const winRateStats = calculateWinRate(newEntries);
 
@@ -299,6 +309,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
     let updatedLearningModel = state.globalLearningModel;
     let updatedLearningSource = state.learningSource;
     let updatedLearningStats = state.learningStats;
+    let updatedAllTimeEntries = state.allTimeEntries;
 
     const oldVerifiedCount = state.historyEntries.filter(e => e.isCorrect !== null).length;
     const newVerifiedCount = newEntries.filter(e => e.isCorrect !== null).length;
@@ -313,6 +324,9 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       );
       updatedLearningSource = 'history_plus_live';
       updatedLearningStats = getModelStats(updatedLearningModel);
+
+      // Also add to all-time entries for statistical predictor
+      updatedAllTimeEntries = [...state.allTimeEntries, latestVerified];
     }
 
     set({
@@ -327,6 +341,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       globalLearningModel: updatedLearningModel,
       learningSource: updatedLearningSource,
       learningStats: updatedLearningStats,
+      allTimeEntries: updatedAllTimeEntries,
     });
   },
 
@@ -378,7 +393,12 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }
     }
 
-    const prediction = generateMasterPrediction(newHistory, newEntries, get().globalLearningModel);
+    const prediction = generateMasterPrediction(
+      newHistory,
+      newEntries,
+      get().globalLearningModel,
+      get().allTimeEntries.length > 0 ? get().allTimeEntries : undefined
+    );
     const analysis = analyzeHistory(newHistory);
     const winRateStats = calculateWinRate(newEntries);
 
@@ -557,7 +577,14 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
         } catch { historyEntries = []; }
       }
 
-      const prediction = generateMasterPrediction(history, historyEntries, get().globalLearningModel);
+      // Use all-time entries + current session for statistical prediction
+      const allEntriesForPrediction = [...get().allTimeEntries, ...historyEntries.filter(e => e.isCorrect !== null)];
+      const prediction = generateMasterPrediction(
+        history,
+        historyEntries,
+        get().globalLearningModel,
+        allEntriesForPrediction.length > 0 ? allEntriesForPrediction : undefined
+      );
       const analysis = analyzeHistory(history);
       const winRateStats = calculateWinRate(historyEntries);
 
@@ -632,7 +659,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }));
 
       if (entries.length === 0) {
-        set({ isLearningLoaded: true, learningSource: 'none' });
+        set({ isLearningLoaded: true, learningSource: 'none', allTimeEntries: [] });
         return;
       }
 
@@ -644,6 +671,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
         learningStats: stats,
         isLearningLoaded: true,
         learningSource: 'history_only',
+        allTimeEntries: entries, // Store for statistical predictor
       });
 
       console.log(`\u{1F9E0} AI Learning loaded: ${stats.totalDataPoints} data points from ${data.meta?.totalSessions || 0} sessions, ${stats.totalPatterns} patterns (${stats.significantPatterns} significant)`);

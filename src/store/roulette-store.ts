@@ -185,6 +185,12 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
   isLoadingSession: false,
   isSavingSession: false,
 
+  // AI LEARNING BRAIN - defaults
+  globalLearningModel: new Map(),
+  learningStats: null,
+  isLearningLoaded: false,
+  learningSource: 'none' as const,
+
   addSpin: (number: number) => {
     const state = get();
     const dozen = getDozen(number);
@@ -267,7 +273,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }
     }
 
-    const prediction = generateMasterPrediction(newHistory, newEntries);
+    const prediction = generateMasterPrediction(newHistory, newEntries, state.globalLearningModel);
     const analysis = analyzeHistory(newHistory);
     const winRateStats = calculateWinRate(newEntries);
 
@@ -289,6 +295,26 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }
     }
 
+    // ===== LIVE LEARNING: check if a new result was verified =====
+    let updatedLearningModel = state.globalLearningModel;
+    let updatedLearningSource = state.learningSource;
+    let updatedLearningStats = state.learningStats;
+
+    const oldVerifiedCount = state.historyEntries.filter(e => e.isCorrect !== null).length;
+    const newVerifiedCount = newEntries.filter(e => e.isCorrect !== null).length;
+
+    if (newVerifiedCount > oldVerifiedCount) {
+      // A new result was just verified - update learning model live!
+      const latestVerified = newEntries.filter(e => e.isCorrect !== null).at(-1)!;
+      updatedLearningModel = updateLearningModel(
+        state.globalLearningModel,
+        latestVerified,
+        analysis.dangerDozen.isDanger
+      );
+      updatedLearningSource = 'history_plus_live';
+      updatedLearningStats = getModelStats(updatedLearningModel);
+    }
+
     set({
       history: newHistory,
       historyEntries: newEntries,
@@ -298,6 +324,9 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       winRateStats,
       bankroll: newBankroll,
       activePrediction: finalActivePrediction,
+      globalLearningModel: updatedLearningModel,
+      learningSource: updatedLearningSource,
+      learningStats: updatedLearningStats,
     });
   },
 
@@ -349,7 +378,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
       }
     }
 
-    const prediction = generateMasterPrediction(newHistory, newEntries);
+    const prediction = generateMasterPrediction(newHistory, newEntries, get().globalLearningModel);
     const analysis = analyzeHistory(newHistory);
     const winRateStats = calculateWinRate(newEntries);
 
@@ -528,7 +557,7 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
         } catch { historyEntries = []; }
       }
 
-      const prediction = generateMasterPrediction(history, historyEntries);
+      const prediction = generateMasterPrediction(history, historyEntries, get().globalLearningModel);
       const analysis = analyzeHistory(history);
       const winRateStats = calculateWinRate(historyEntries);
 
@@ -578,5 +607,53 @@ export const useRouletteStore = create<RouletteState>((set, get) => ({
 
   setCurrentSessionId: (id: string | null) => {
     set({ currentSessionId: id });
+  },
+
+  // ===== LEARNING ACTIONS =====
+  loadLearningFromHistory: async () => {
+    try {
+      const res = await fetch('/api/sessions/learning-data');
+      if (!res.ok) return;
+      const data = await res.json();
+      const entries: HistoryEntry[] = (data.entries || []).map((e: Record<string, unknown>) => ({
+        uniqueId: Number(e.uniqueId) || 0,
+        result: String(e.result || ''),
+        patternCode: String(e.patternCode || ''),
+        triggerNumber: Number(e.triggerNumber) || 0,
+        predictedDozens: Array.isArray(e.predictedDozens)
+          ? (e.predictedDozens as number[]).filter((d: number) => d === 1 || d === 2 || d === 3) as Dozen[]
+          : [],
+        nextNumber: e.nextNumber != null ? Number(e.nextNumber) : null,
+        nextDozen: e.nextDozen != null ? Number(e.nextDozen) as Dozen | 0 : null,
+        isCorrect: e.isCorrect !== null && e.isCorrect !== undefined ? Boolean(e.isCorrect) : null,
+        totalNumber: Number(e.totalNumber) || 0,
+        explanation: String(e.explanation || ''),
+        confirmedBy: (e.confirmedBy === 'bot' || e.confirmedBy === 'human') ? e.confirmedBy as 'bot' | 'human' : null,
+      }));
+
+      if (entries.length === 0) {
+        set({ isLearningLoaded: true, learningSource: 'none' });
+        return;
+      }
+
+      const model = buildGlobalLearningModel(entries);
+      const stats = getModelStats(model);
+
+      set({
+        globalLearningModel: model,
+        learningStats: stats,
+        isLearningLoaded: true,
+        learningSource: 'history_only',
+      });
+
+      console.log(`\u{1F9E0} AI Learning loaded: ${stats.totalDataPoints} data points from ${data.meta?.totalSessions || 0} sessions, ${stats.totalPatterns} patterns (${stats.significantPatterns} significant)`);
+    } catch (error) {
+      console.error('Load learning from history error:', error);
+      set({ isLearningLoaded: true, learningSource: 'none' });
+    }
+  },
+
+  getPatternSummaries: () => {
+    return getAllPatternSummaries(get().globalLearningModel);
   },
 }));

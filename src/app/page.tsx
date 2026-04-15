@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useEffect } from 'react';
 import { useRouletteStore } from '@/store/roulette-store';
+import type { PatternLearningData } from '@/lib/advanced-learning-engine';
 import { getDozen, getDozenLabel, getDozenShortLabel, Dozen } from '@/lib/roulette-engine';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -23,6 +24,7 @@ import {
   BarChart3, History, Wallet, CheckCircle2, XCircle,
   Gauge, Brain, Loader2, AlertOctagon, Sun, Moon,
   ArrowUp, ArrowDown, Minus, Save, Bot, User, Dices,
+  Database, TrendingDown, ShieldAlert, Sparkles,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useToast } from '@/hooks/use-toast';
@@ -169,6 +171,8 @@ export default function RouletteMasterPage() {
     addSpin, undoLastSpin, clearAll, confirmBet,
     toggleTheme, setBotMode, setBotAutoConfirm,
     saveSession, loadSessions, loadSession, deleteSession,
+    globalLearningModel, learningStats, isLearningLoaded, learningSource,
+    loadLearningFromHistory, getPatternSummaries,
   } = useRouletteStore();
 
   const [batchInput, setBatchInput] = useState('');
@@ -182,6 +186,7 @@ export default function RouletteMasterPage() {
   const s = isLight ? lightStyles : darkStyles;
 
   useEffect(() => { loadSessions(); }, [loadSessions]);
+  useEffect(() => { loadLearningFromHistory(); }, [loadLearningFromHistory]);
 
   // Batch add
   const handleBatchSubmit = useCallback(async () => {
@@ -265,6 +270,15 @@ export default function RouletteMasterPage() {
               <Wallet className="w-3 h-3 text-amber-500" />
               <span className="text-[10px] font-bold">৳{bankroll} <span className={profitLoss >= 0 ? 'text-emerald-500' : 'text-red-500'}>{profitLoss >= 0 ? '+' : ''}{profitLoss}</span></span>
             </div>
+            {isLearningLoaded && learningStats && learningStats.totalDataPoints > 0 && (
+              <motion.div initial={{ scale: 0.8 }} animate={{ scale: 1 }}
+                className={`flex items-center gap-1 rounded-md px-2 py-1 ${isLight ? 'bg-purple-50' : 'bg-purple-500/10'}`}>
+                <Brain className="w-3 h-3 text-purple-500" />
+                <span className="text-[10px] font-bold text-purple-500">
+                  AI: {learningStats.totalDataPoints} ডেটা
+                </span>
+              </motion.div>
+            )}
             {winRateStats.totalBets > 0 && (
               <div className={`flex items-center gap-1 rounded-md px-2 py-1 ${isLight ? 'bg-gray-100' : 'bg-white/5'}`}>
                 <Trophy className="w-3 h-3 text-amber-500" />
@@ -744,6 +758,121 @@ export default function RouletteMasterPage() {
                 ) : <p className={`text-xs ${s.textSub}`}>কোনো ডেঞ্জার নেই</p>}
               </CardContent>
             </Card>
+
+            {/* AI Learning Brain */}
+            {isLearningLoaded && learningStats && (
+              <Card className={`${s.card} relative z-10`}>
+                <CardHeader className="pb-1">
+                  <CardTitle className="text-sm flex items-center gap-1.5">
+                    <Brain className="w-3.5 h-3.5 text-purple-500" /> AI লার্নিং ব্রেইন
+                    <Badge className={`text-[9px] ${
+                      learningSource === 'history_plus_live' ? 'bg-emerald-500/20 text-emerald-600 border-emerald-500/30' :
+                      learningSource === 'history_only' ? 'bg-amber-500/20 text-amber-600 border-amber-500/30' :
+                      'bg-gray-500/20 text-gray-500 border-gray-500/30'
+                    }`}>
+                      {learningSource === 'history_plus_live' ? '🔄 লাইভ' : learningSource === 'history_only' ? '📚 ইতিহাস' : '⏳ লোডিং'}
+                    </Badge>
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-2">
+                  {/* Model Stats */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className={`rounded-lg p-2 text-center ${isLight ? 'bg-purple-50' : 'bg-purple-500/10'}`}>
+                      <p className="text-base font-black text-purple-500">{learningStats.totalDataPoints}</p>
+                      <p className="text-[9px] text-gray-500">মোট ডেটা</p>
+                    </div>
+                    <div className={`rounded-lg p-2 text-center ${isLight ? 'bg-amber-50' : 'bg-amber-500/10'}`}>
+                      <p className="text-base font-black text-amber-500">{learningStats.significantPatterns}</p>
+                      <p className="text-[9px] text-gray-500">তাৎপর্যপূর্ণ</p>
+                    </div>
+                  </div>
+
+                  {/* Strong Bet Patterns */}
+                  {learningStats.strongBetPatterns.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold text-emerald-600 flex items-center gap-1">
+                        <Sparkles className="w-3 h-3" /> শক্তিশালী বেট প্যাটার্ন
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {learningStats.strongBetPatterns.map(code => (
+                          <Badge key={code} className="bg-emerald-500/20 text-emerald-600 border-emerald-500/30 text-[10px]">{code}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Avoid Patterns */}
+                  {learningStats.avoidPatterns.length > 0 && (
+                    <div className="space-y-1">
+                      <p className="text-[10px] font-semibold text-red-600 flex items-center gap-1">
+                        <ShieldAlert className="w-3 h-3" /> এড়িয়ে চলুন
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {learningStats.avoidPatterns.map(code => (
+                          <Badge key={code} className="bg-red-500/20 text-red-600 border-red-500/30 text-[10px]">{code}</Badge>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Pattern Details Table */}
+                  {globalLearningModel.size > 0 && (
+                    <div className="overflow-auto max-h-48 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 [&::-webkit-scrollbar-thumb]:rounded-full">
+                      <table className="w-full text-[10px] border-collapse">
+                        <thead>
+                          <tr className={`${s.tableHeader} border-b ${s.border}`}>
+                            <th className="py-1 px-1 text-left">প্যাটার্ন</th>
+                            <th className="py-1 px-1 text-center">ডেটা</th>
+                            <th className="py-1 px-1 text-center">EMA%</th>
+                            <th className="py-1 px-1 text-center">ট্রেন্ড</th>
+                            <th className="py-1 px-1 text-center">সুপারিশ</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {getPatternSummaries().map(d => (
+                            <tr key={d.patternCode} className={`border-b ${s.borderLight}`}>
+                              <td className="py-1 px-1 font-bold text-amber-600">{d.patternCode}</td>
+                              <td className="py-1 px-1 text-center">
+                                <span className={d.isStatisticallySignificant ? 'text-emerald-600' : 'text-gray-400'}>
+                                  {d.totalAppearances}
+                                </span>
+                              </td>
+                              <td className="py-1 px-1 text-center">
+                                <span className={d.emaWinRate >= 60 ? 'text-emerald-600 font-bold' : d.emaWinRate <= 40 ? 'text-red-600 font-bold' : ''}>
+                                  {Math.round(d.emaWinRate)}%
+                                </span>
+                              </td>
+                              <td className="py-1 px-1 text-center">
+                                {d.trend === 'improving' && <TrendingUp className="w-3 h-3 text-emerald-500 mx-auto" />}
+                                {d.trend === 'declining' && <TrendingDown className="w-3 h-3 text-red-500 mx-auto" />}
+                                {d.trend === 'stable' && <Minus className="w-3 h-3 text-gray-400 mx-auto" />}
+                              </td>
+                              <td className="py-1 px-1 text-center">
+                                <span className={
+                                  d.recommendation === 'strong_bet' ? 'text-emerald-600 font-bold' :
+                                  d.recommendation === 'avoid' ? 'text-red-600 font-bold' :
+                                  d.recommendation === 'cautious_bet' ? 'text-amber-600' : 'text-gray-400'
+                                }>
+                                  {d.recommendation === 'strong_bet' ? '✅ বেট' :
+                                   d.recommendation === 'avoid' ? '❌ বন্ধ' :
+                                   d.recommendation === 'cautious_bet' ? '⚠️ সতর্ক' : '—'}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {learningStats.totalDataPoints === 0 && (
+                    <p className="text-[10px] text-gray-400 text-center py-2">
+                      আরও সেশন সেভ করুন — AI স্বয়ংক্রিয়ভাবে শিখবে
+                    </p>
+                  )}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Dozen Stats */}
             <Card className={`${s.card} relative z-10`}>

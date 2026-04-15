@@ -3,6 +3,8 @@
 // Original PHP Pattern Logic + Learning System
 // ============================================
 
+import { getLearningBoost, PatternLearningData } from './advanced-learning-engine';
+
 export type Dozen = 1 | 2 | 3;
 
 export function getDozen(num: number): Dozen | 0 {
@@ -157,43 +159,8 @@ export interface HistoryEntry {
 
 // ============================================
 // PATTERN LEARNING SYSTEM
+// (Replaced by advanced-learning-engine.ts)
 // ============================================
-
-export interface PatternLearning {
-  patternCode: string;
-  totalAppearances: number;
-  totalWins: number;
-  totalLosses: number;
-  winRate: number;
-  confidence: number;
-}
-
-export function learnFromHistory(entries: HistoryEntry[]): Map<string, PatternLearning> {
-  const learning = new Map<string, PatternLearning>();
-
-  for (const entry of entries) {
-    if (entry.isCorrect === null) continue;
-    const code = entry.patternCode;
-    if (!learning.has(code)) {
-      learning.set(code, {
-        patternCode: code,
-        totalAppearances: 0,
-        totalWins: 0,
-        totalLosses: 0,
-        winRate: 0,
-        confidence: 50,
-      });
-    }
-    const data = learning.get(code)!;
-    data.totalAppearances++;
-    if (entry.isCorrect) data.totalWins++;
-    else data.totalLosses++;
-    data.winRate = Math.round((data.totalWins / data.totalAppearances) * 100);
-    data.confidence = Math.min(95, Math.round(data.winRate * 0.95));
-  }
-
-  return learning;
-}
 
 // ============================================
 // DANGER DOZEN
@@ -283,7 +250,8 @@ export function analyzeHistory(history: number[]): AnalysisData {
 
 export function generateMasterPrediction(
   history: number[],
-  historyEntries: HistoryEntry[]
+  historyEntries: HistoryEntry[],
+  globalLearningModel?: Map<string, PatternLearningData>
 ): Prediction {
   if (history.length < 6) {
     return {
@@ -301,7 +269,6 @@ export function generateMasterPrediction(
   const analysis = analyzeHistory(history);
   const last6Reversed = [...history].slice(0, 6).reverse();
   const pattern = detectPattern(last6Reversed);
-  const learning = learnFromHistory(historyEntries);
 
   if (!pattern || pattern.patternCode === 'wait') {
     const recentWrong = historyEntries.slice(-5).filter(e => e.isCorrect === false).length;
@@ -341,21 +308,15 @@ export function generateMasterPrediction(
     suggestedBetSize = 2;
   }
 
-  // ===== LEARNING BOOST =====
-  const patternLearning = learning.get(pattern.patternCode);
-  if (patternLearning && patternLearning.totalAppearances >= 2) {
-    if (patternLearning.winRate >= 70) {
-      confidence = Math.min(confidence + 12, 95);
-      reasoning.push(`🧠 লার্নিং: ${pattern.patternCode} প্যাটার্ন ${patternLearning.winRate}% জিতেছে (${patternLearning.totalWins}/${patternLearning.totalAppearances})`);
-      suggestedBetSize = Math.min(suggestedBetSize + 1, 5);
-    } else if (patternLearning.winRate >= 55) {
-      confidence = Math.min(confidence + 5, 95);
-      reasoning.push(`🧠 লার্নিং: ${pattern.patternCode} ${patternLearning.winRate}% জেতে`);
-    } else if (patternLearning.winRate < 40) {
-      confidence = Math.max(confidence - 10, 30);
-      reasoning.push(`⚠️ লার্নিং: ${pattern.patternCode} শুধু ${patternLearning.winRate}% জিতেছে — সতর্ক!`);
-      suggestedBetSize = Math.max(suggestedBetSize - 1, 1);
+  // ===== ADVANCED AI LEARNING BOOST =====
+  const isDangerActive = analysis.dangerDozen.isDanger;
+  if (globalLearningModel) {
+    const learningBoost = getLearningBoost(globalLearningModel, pattern.patternCode, isDangerActive);
+    if (learningBoost.confidenceBoost !== 0) {
+      confidence = Math.max(25, Math.min(confidence + learningBoost.confidenceBoost, 95));
     }
+    suggestedBetSize = Math.max(1, Math.min(suggestedBetSize + learningBoost.betSizeAdjust, 5));
+    reasoning.push(...learningBoost.reasoning);
   }
 
   // ===== STREAK BOOST =====

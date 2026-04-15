@@ -9,6 +9,13 @@ import {
   Prediction,
   AnalysisData,
 } from '@/lib/roulette-engine';
+import {
+  PatternLearningData,
+  buildGlobalLearningModel,
+  updateLearningModel,
+  getModelStats,
+  getAllPatternSummaries,
+} from '@/lib/advanced-learning-engine';
 
 export interface SessionData {
   id: string;
@@ -46,6 +53,12 @@ interface RouletteState {
   isLoadingSession: boolean;
   isSavingSession: boolean;
 
+  // AI LEARNING BRAIN
+  globalLearningModel: Map<string, PatternLearningData>;
+  learningStats: ReturnType<typeof getModelStats> | null;
+  isLearningLoaded: boolean;
+  learningSource: 'none' | 'history_only' | 'history_plus_live';
+
   addSpin: (number: number) => void;
   addMultipleSpins: (numbers: number[]) => void;
   undoLastSpin: () => void;
@@ -61,6 +74,10 @@ interface RouletteState {
   loadSession: (id: string) => Promise<boolean>;
   deleteSession: (id: string) => Promise<boolean>;
   setCurrentSessionId: (id: string | null) => void;
+
+  // LEARNING ACTIONS
+  loadLearningFromHistory: () => Promise<void>;
+  getPatternSummaries: () => PatternLearningData[];
 }
 
 // Local pattern detection for store use

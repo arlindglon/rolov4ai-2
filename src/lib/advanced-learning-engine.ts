@@ -9,13 +9,13 @@ import { HistoryEntry } from './roulette-engine';
 // CONSTANTS
 // ============================================
 
-const EMA_ALPHA = 0.3; // Recent data gets ~3x more weight
-const BAYESIAN_PRIOR_WINS = 2; // Beta(2,2) prior
-const BAYESIAN_PRIOR_LOSSES = 2;
-const SIGNIFICANCE_THRESHOLD = 8; // Minimum samples for statistical significance
-const TREND_COMPARISON_WINDOW = 5; // Last N appearances for trend detection
-const TREND_THRESHOLD = 10; // ±10% difference to detect trend
-const MAX_REASONING_LENGTH = 3; // Max learning reasoning messages
+const EMA_ALPHA = 0.35; // Recent data gets ~3.5x more weight (faster adaptation)
+const BAYESIAN_PRIOR_WINS = 1; // Beta(1,1) prior — less conservative, learns faster
+const BAYESIAN_PRIOR_LOSSES = 1;
+const SIGNIFICANCE_THRESHOLD = 5; // Minimum 5 samples for significance (was 8 — too strict)
+const TREND_COMPARISON_WINDOW = 4; // Last 4 appearances for trend (was 5)
+const TREND_THRESHOLD = 8; // ±8% difference to detect trend (was 10 — more sensitive)
+const MAX_REASONING_LENGTH = 4; // Max learning reasoning messages
 
 // ============================================
 // CORE LEARNING DATA STRUCTURE
@@ -229,57 +229,61 @@ export function calculateContextStats(
 function computeFinalMetrics(data: PatternLearningData): void {
   const { emaWinRate, bayesianConfidence, totalAppearances, isStatisticallySignificant, trend } = data;
 
-  // === Reliability ===
-  if (isStatisticallySignificant && bayesianConfidence > 65) {
+  // === Reliability (lowered thresholds — learn faster) ===
+  if (isStatisticallySignificant && bayesianConfidence > 60) {
     data.reliability = 'high';
-  } else if (isStatisticallySignificant && bayesianConfidence > 50) {
+  } else if (totalAppearances >= 3 && bayesianConfidence > 50) {
     data.reliability = 'medium';
-  } else if (totalAppearances >= 3 && bayesianConfidence > 35) {
+  } else if (totalAppearances >= 2 && bayesianConfidence > 40) {
     data.reliability = 'low';
   } else {
     data.reliability = 'unknown';
   }
 
-  // === Recommendation ===
-  if (data.reliability === 'high' && emaWinRate > 65) {
+  // === Recommendation (less aggressive avoid, more proactive) ===
+  if (data.reliability === 'high' && emaWinRate > 60) {
     data.recommendation = 'strong_bet';
-  } else if (data.reliability !== 'unknown' && data.reliability !== 'low' && emaWinRate > 50) {
+  } else if (data.reliability !== 'unknown' && emaWinRate >= 50) {
     data.recommendation = 'cautious_bet';
-  } else if (emaWinRate < 35 && totalAppearances >= SIGNIFICANCE_THRESHOLD) {
-    data.recommendation = 'avoid';
-  } else if (totalAppearances < SIGNIFICANCE_THRESHOLD) {
-    data.recommendation = 'no_data';
+  } else if (emaWinRate < 30 && totalAppearances >= SIGNIFICANCE_THRESHOLD) {
+    data.recommendation = 'avoid'; // Only avoid when VERY bad (< 30%, was < 35%)
   } else {
-    data.recommendation = 'cautious_bet';
+    data.recommendation = 'cautious_bet'; // Default to cautious instead of no_data
   }
 
-  // === Adjusted Confidence Boost (-20 to +25) ===
+  // === Adjusted Confidence Boost (-15 to +30) ===
+  // RANGE INCREASED: More positive potential, less negative damage
   let boost = 0;
 
   // EMA-based base adjustment (deviation from 50% baseline)
-  if (isStatisticallySignificant) {
-    boost += (emaWinRate - 50) * 0.3; // Scale: ±15 at extremes
+  // Now works with even small sample sizes
+  if (totalAppearances >= 2) {
+    const emaBoost = (emaWinRate - 50) * 0.4; // Scale: ±20 (was 0.3)
+    boost += emaBoost;
+    // Extra bonus for significant data
+    if (isStatisticallySignificant) boost += 2;
   }
 
-  // Trend-based adjustment
-  if (trend === 'improving' && data.trendStrength > 20) {
-    boost += Math.min(data.trendStrength * 0.1, 5);
-  } else if (trend === 'declining' && data.trendStrength < -20) {
-    boost -= Math.min(Math.abs(data.trendStrength) * 0.1, 8);
+  // Trend-based adjustment (more responsive)
+  if (trend === 'improving' && data.trendStrength > 10) {
+    boost += Math.min(data.trendStrength * 0.15, 8); // Up to +8 (was +5)
+  } else if (trend === 'declining' && data.trendStrength < -10) {
+    boost -= Math.min(Math.abs(data.trendStrength) * 0.08, 5); // Max -5 (was -8)
   }
 
   // Streak-based adjustment
-  if (data.currentWinStreak >= 3) {
-    boost += Math.min(data.currentWinStreak, 5);
+  if (data.currentWinStreak >= 2) { // Reduced from 3 to 2
+    boost += Math.min(data.currentWinStreak * 1.5, 6);
   } else if (data.currentLossStreak >= 3) {
-    boost -= Math.min(data.currentLossStreak, 5);
+    boost -= Math.min(data.currentLossStreak * 1, 4); // Max -4 (was -5)
   }
 
   // Reliability bonus
-  if (data.reliability === 'high') boost += 3;
+  if (data.reliability === 'high') boost += 4; // Was +3
+  if (data.reliability === 'medium') boost += 2; // New: medium also gets boost
 
-  // Clamp to range
-  data.adjustedConfidence = Math.round(Math.max(-20, Math.min(25, boost)) * 100) / 100;
+  // Clamp to range (-15 to +30 — more positive range)
+  data.adjustedConfidence = Math.round(Math.max(-15, Math.min(30, boost)) * 100) / 100;
 }
 
 // ============================================
@@ -542,7 +546,25 @@ export function getLearningBoost(
   if (!model || model.size === 0) return defaultResult;
 
   const data = model.get(patternCode);
-  if (!data || data.totalAppearances < 2) return defaultResult;
+  if (!data || data.totalAppearances < 1) return defaultResult;
+
+  // === NEW: Cross-pattern learning ===
+  // If this specific pattern has no data, but similar patterns do, use that knowledge
+  if (data.totalAppearances === 0) {
+    const allPatterns = Array.from(model.values());
+    const avgEma = allPatterns.length > 0
+      ? allPatterns.reduce((s, p) => s + p.emaWinRate, 0) / allPatterns.length
+      : 50;
+    // Small general boost based on overall system performance
+    if (avgEma > 55) {
+      return {
+        confidenceBoost: 3,
+        betSizeAdjust: 0,
+        reasoning: ['🧠 সিস্টেম গড় জেতার হার ভালো (' + Math.round(avgEma) + '%)'],
+      };
+    }
+    return defaultResult;
+  }
 
   const reasoning: string[] = [];
   let confidenceBoost = 0;
@@ -649,18 +671,28 @@ export function getLearningBoost(
 
   // === Recommendation reasoning ===
   if (data.recommendation === 'strong_bet') {
-    reasoning.push(`💡 AI সুপারিশ: শক্তিশালী বেট (বিশ্বাসযোগ্যতা: ${data.reliability})`);
+    reasoning.push(`💡 AI: শক্তিশালী বেট! (${data.reliability})`);
+    confidenceBoost += 3; // Extra bonus for strong bet
   } else if (data.recommendation === 'cautious_bet') {
-    reasoning.push(`💡 AI সুপারিশ: সতর্ক বেট (বিশ্বাসযোগ্যতা: ${data.reliability})`);
+    reasoning.push(`💡 AI: সতর্ক বেট (${data.reliability})`);
   } else if (data.recommendation === 'avoid') {
-    reasoning.push(`💡 AI সুপারিশ: এড়িয়ে চলুন!`);
-    confidenceBoost -= 5;
+    reasoning.push(`💡 AI: সতর্ক — এই প্যাটার্নে কম জেতা যাচ্ছে`);
+    confidenceBoost -= 3; // Was -5 — too harsh
     betSizeAdjust -= 1;
   }
 
+  // === NEW: Recent momentum bonus ===
+  if (data._recentResults && data._recentResults.length >= 2) {
+    const last2 = data._recentResults.slice(-2);
+    if (last2.every(r => r)) { // Last 2 both wins
+      confidenceBoost += 3;
+      reasoning.push('🔥 শেষ ২টি জিতেছে — মোমেন্টাম ভালো!');
+    }
+  }
+
   // === Clamp values ===
-  confidenceBoost = Math.max(-20, Math.min(25, Math.round(confidenceBoost * 100) / 100));
-  betSizeAdjust = Math.max(-2, Math.min(2, betSizeAdjust));
+  confidenceBoost = Math.max(-15, Math.min(30, Math.round(confidenceBoost * 100) / 100));
+  betSizeAdjust = Math.max(-1, Math.min(2, betSizeAdjust)); // Min -1 (was -2)
 
   // Limit reasoning length
   return {

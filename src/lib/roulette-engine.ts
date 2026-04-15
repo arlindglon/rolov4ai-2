@@ -349,36 +349,36 @@ export function generateMasterPrediction(
     }
   }
 
-  // ===== RECENT ACCURACY =====
-  const last5 = historyEntries.slice(-5);
-  const recentCorrect = last5.filter(e => e.isCorrect === true).length;
-  const recentWrong = last5.filter(e => e.isCorrect === false).length;
+  // ===== RECENT ACCURACY (last 7 instead of 5 — more stable) =====
+  const last7 = historyEntries.slice(-7);
+  const recentCorrect = last7.filter(e => e.isCorrect === true).length;
+  const recentWrong = last7.filter(e => e.isCorrect === false).length;
 
   if (recentCorrect >= 4) {
-    confidence = Math.min(confidence + 6, 95);
-    reasoning.push(`✅ সাম্প্রতিক ${recentCorrect}/5 সঠিক`);
+    confidence = Math.min(confidence + 8, 95);
+    reasoning.push(`✅ সাম্প্রতিক ${recentCorrect}/${last7.length} সঠিক — ফর্ম ভালো!`);
     suggestedBetSize = Math.min(suggestedBetSize + 1, 5);
-  } else if (recentWrong >= 3) {
-    confidence = Math.max(confidence - 15, 25);
-    reasoning.push(`❌ সাম্প্রতিক ${recentWrong}/5 ভুল — সতর্ক!`);
+  } else if (recentWrong >= 4) {
+    confidence = Math.max(confidence - 10, 30); // Was -15 — too harsh
+    reasoning.push(`❌ সাম্প্রতিক ${recentWrong}/${last7.length} ভুল — সতর্ক`);
     suggestedBetSize = Math.max(suggestedBetSize - 1, 1);
     riskLevel = 'HIGH';
   }
 
-  // ===== 4+ LOSS = FORCE STOP =====
-  if (recentWrong >= 4) {
+  // ===== 5+ LOSS = FORCE STOP (was 4 — too aggressive) =====
+  if (recentWrong >= 5) {
     return {
       action: 'STOP', confidence: 10, recommendedDozens: [],
-      reasoning: ['🚫 ৪+ পরপর ভুল!', 'ব্রেক নিন — বেট করবেন না!', 'প্যাটার্ন পরিবর্তন হতে পারে'],
+      reasoning: ['🚫 ৫+ পরপর ভুল!', 'ব্রেক নিন — বেট করবেন না!'],
       riskLevel: 'HIGH', suggestedBetSize: 0, patternName: pattern.result, patternResult: pattern,
     };
   }
 
-  // ===== DETERMINE ACTION =====
+  // ===== DETERMINE ACTION (lowered threshold from 65 to 60) =====
   let action: Prediction['action'];
-  if (confidence >= 65) {
+  if (confidence >= 60) { // Was 65 — too strict, many good bets were marked WATCH
     action = 'BET';
-  } else if (confidence >= 45) {
+  } else if (confidence >= 42) { // Was 45
     action = 'WATCH';
     reasoning.unshift('💡 কনফিডেন্স মাঝারি — ছোট বেট বা অপেক্ষা');
   } else {

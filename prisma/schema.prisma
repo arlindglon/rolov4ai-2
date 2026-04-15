@@ -3,20 +3,21 @@ generator client {
 }
 
 datasource db {
-  provider = "sqlite"
-  url      = env("DATABASE_URL")
+  provider  = "sqlite"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
 }
 
 model Session {
-  id              String   @id @default(cuid())
-  session_name    String
-  history         String   @default("[]")
-  history_entries String   @default("[]")
-  bankroll        Float    @default(1000)
-  starting_bankroll Float  @default(1000)
-  unique_id_counter Int    @default(1)
-  win_rate_stats  String   @default("{}")
-  total_spins     Int      @default(0)
-  created_at      DateTime @default(now())
-  updated_at      DateTime @updatedAt
+  id                String   @id @default(cuid())
+  session_name      String
+  history           String   @default("[]")
+  history_entries   String   @default("[]")
+  bankroll          Float    @default(1000)
+  starting_bankroll Float    @default(1000)
+  unique_id_counter Int      @default(1)
+  win_rate_stats    String   @default("{}")
+  total_spins       Int      @default(0)
+  created_at        DateTime @default(now())
+  updated_at        DateTime @updatedAt
 }
